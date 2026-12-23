@@ -26,7 +26,12 @@ bool tr_update_semver_is_newer(const char *remote, const char *local);
 /* Return true if url is a safe http(s) URL without whitespace or shell metacharacters. */
 bool tr_update_is_safe_url(const char *url);
 
-/* Return the manifest platform key for the current Linux distribution and architecture. */
+/*
+ * Return the manifest platform key for the current Linux distribution and architecture.
+ * Debian-family systems with glibc older than 2.38 (e.g. Ubuntu 22.04) cannot install the standard
+ * .deb and get a separate "linux-deb-legacy-*" key. Updates for that key are offered only when the
+ * manifest lists a trusted package for it.
+ */
 const char *tr_update_platform_key(void);
 
 /*

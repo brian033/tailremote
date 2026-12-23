@@ -114,9 +114,22 @@ static void test_manifest_parsing(void) {
         "    }"
         "  }"
         "}";
+    /* Legacy Debian-family hosts have no package in this manifest, so nothing is offered. */
+    const bool legacy_host = strncmp(tr_update_platform_key(), "linux-deb-legacy-", 17) == 0;
     CHECK(tr_update_parse_manifest(full_json, strlen(full_json), "2.1.0", &info));
+    CHECK(info.available == !legacy_host);
+    CHECK((info.pkg_url[0] != '\0') == !legacy_host);
+
+    CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.1.0", "linux-deb-legacy-amd64", &info));
+    CHECK(info.available == false);
+    CHECK(info.pkg_url[0] == '\0');
+
+    const char *legacy_json =
+        "{\"version\":\"2.2.0\",\"platforms\":{\"linux-deb-legacy-amd64\":{"
+        "\"urls\":[\"https://dl.tailremote.com/releases/v2.2.0/tailremote_2.2.0_jammy_amd64.deb\"]}}}";
+    CHECK(tr_update_parse_manifest_for_platform(legacy_json, strlen(legacy_json), "2.1.0", "linux-deb-legacy-amd64", &info));
     CHECK(info.available == true);
-    CHECK(info.pkg_url[0] != '\0');
+    CHECK(strcmp(info.pkg_url, "https://dl.tailremote.com/releases/v2.2.0/tailremote_2.2.0_jammy_amd64.deb") == 0);
 
     CHECK(tr_update_parse_manifest_for_platform(full_json, strlen(full_json), "2.1.0", "linux-arch-x86_64", &info));
     CHECK(info.available == true);
@@ -149,7 +162,7 @@ static void test_manifest_parsing(void) {
     /* Minimal manifest with custom releaseUrl */
     const char *min_json =
         "{\"version\":\"v2.2.1\",\"releaseUrl\":\"https://tailremote.com/releases/v2.2.1\"}";
-    CHECK(tr_update_parse_manifest(min_json, strlen(min_json), "2.1.0", &info));
+    CHECK(tr_update_parse_manifest_for_platform(min_json, strlen(min_json), "2.1.0", "linux-deb-amd64", &info));
     CHECK(info.available == true);
     CHECK(strcmp(info.latest, "2.2.1") == 0);
     CHECK(strcmp(info.release_url, "https://tailremote.com/releases/v2.2.1") == 0);
@@ -164,7 +177,7 @@ static void test_manifest_parsing(void) {
     /* Unsafe releaseUrl is ignored and falls back to GitHub tag URL */
     const char *unsafe_url_json =
         "{\"version\":\"2.2.0\",\"releaseUrl\":\"javascript:alert(1)\"}";
-    CHECK(tr_update_parse_manifest(unsafe_url_json, strlen(unsafe_url_json), "2.1.0", &info));
+    CHECK(tr_update_parse_manifest_for_platform(unsafe_url_json, strlen(unsafe_url_json), "2.1.0", "linux-deb-amd64", &info));
     CHECK(info.available == true);
     CHECK(strcmp(info.release_url, "https://github.com/LewisOrton/tailremote/releases/tag/v2.2.0") == 0);
 
@@ -261,12 +274,30 @@ static void test_command_formatting(void) {
     CHECK(strstr(cmd, "'https://github.com/LewisOrton/tailremote/releases/download/v2.4.0/tailremote_2.4.0_arm64.deb'") != NULL);
     CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
 
+    /* Legacy Debian-family hosts need an explicit trusted package; there is no fallback URL */
+    CHECK(!tr_update_format_command_for_platform("2.4.0", NULL, NULL, "linux-deb-legacy-amd64",
+                                                 cmd, sizeof(cmd)));
+    CHECK(!tr_update_format_command_for_platform("2.4.0", "https://evil.example.com/bad.deb", NULL,
+                                                 "linux-deb-legacy-amd64", cmd, sizeof(cmd)));
+    CHECK(tr_update_format_command_for_platform(
+        "2.4.0",
+        "https://dl.tailremote.com/releases/v2.4.0/tailremote_2.4.0_jammy_arm64.deb",
+        good_sha,
+        "linux-deb-legacy-arm64",
+        cmd, sizeof(cmd)));
+    CHECK(strstr(cmd, "f=\"$d/tailremote-2.4.0-arm64.deb\"") != NULL);
+    CHECK(strstr(cmd, "tailremote_2.4.0_jammy_arm64.deb'") != NULL);
+    CHECK(strstr(cmd, "sudo apt-get install -y \"$f\"") != NULL);
+
     /* Default platform key is valid and formats a command */
     const char *plat = tr_update_platform_key();
     CHECK(strcmp(plat, "linux-arch-x86_64") == 0 ||
           strcmp(plat, "linux-deb-amd64") == 0 ||
-          strcmp(plat, "linux-deb-arm64") == 0);
-    CHECK(tr_update_format_command("2.4.0", NULL, NULL, cmd, sizeof(cmd)));
+          strcmp(plat, "linux-deb-arm64") == 0 ||
+          strcmp(plat, "linux-deb-legacy-amd64") == 0 ||
+          strcmp(plat, "linux-deb-legacy-arm64") == 0);
+    CHECK(tr_update_format_command(
+        "2.4.0", "https://dl.tailremote.com/releases/v2.4.0/tailremote.deb", NULL, cmd, sizeof(cmd)));
     CHECK(strstr(cmd, "systemctl --user restart tailremote-host.service") != NULL);
 
     /* Invalid version fails */
@@ -348,7 +379,9 @@ static void *manifest_server_thread(void *arg) {
         "{\"version\":\"9.9.9\",\"notes\":\"Web update test\",\"platforms\":{"
         "\"linux-arch-x86_64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/tailremote-9.9.9-1-x86_64.pkg.tar.zst\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
         "\"linux-deb-amd64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/tailremote_9.9.9_amd64.deb\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
-        "\"linux-deb-arm64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/tailremote_9.9.9_arm64.deb\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}}}";
+        "\"linux-deb-arm64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/tailremote_9.9.9_arm64.deb\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
+        "\"linux-deb-legacy-amd64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/tailremote_9.9.9_jammy_amd64.deb\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"},"
+        "\"linux-deb-legacy-arm64\":{\"version\":\"9.9.9\",\"urls\":[\"https://dl.tailremote.com/releases/v9.9.9/tailremote_9.9.9_jammy_arm64.deb\"],\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}}}";
     while (!atomic_load(&ctx->stop)) {
         struct pollfd pfd = { .fd = ctx->srv_fd, .events = POLLIN, .revents = 0 };
         if (poll(&pfd, 1, 50) <= 0) continue;
@@ -651,6 +684,8 @@ static void test_terminal_launch_fallthrough(void) {
     char tmpdir[] = "/tmp/tr-update-term-XXXXXX";
     CHECK(mkdtemp(tmpdir) != NULL);
 
+    static const char k_pkg_url[] =
+        "https://github.com/LewisOrton/tailremote/releases/download/v2.2.0/tailremote_2.2.0_amd64.deb";
     char xdg_path[256];
     char ghostty_path[256];
     char foot_path[256];
@@ -667,12 +702,12 @@ static void test_terminal_launch_fallthrough(void) {
     char *saved_path = orig_path ? strdup(orig_path) : NULL;
     CHECK(setenv("PATH", tmpdir, 1) == 0);
 
-    CHECK(!tr_update_launch_terminal("2.2.0", NULL, NULL));
+    CHECK(!tr_update_launch_terminal("2.2.0", k_pkg_url, NULL));
 
     char foot_script[384];
     snprintf(foot_script, sizeof(foot_script), "#!/bin/sh\n: > '%s'\nexit 0\n", marker_path);
     write_exec_script(foot_path, foot_script);
-    CHECK(tr_update_launch_terminal("2.2.0", NULL, NULL));
+    CHECK(tr_update_launch_terminal("2.2.0", k_pkg_url, NULL));
     bool launched = false;
     for (int i = 0; i < 100; ++i) {
         if (access(marker_path, F_OK) == 0) {

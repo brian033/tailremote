@@ -6,6 +6,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS ON)
 
 include(CheckCCompilerFlag)
+include(CheckCSourceCompiles)
 include(CheckLinkerFlag)
 
 set(TR_RELEASE_OPT_FLAG "-Os")
@@ -16,7 +17,18 @@ if((CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_GREA
     set(TR_RELEASE_OPT_FLAG "-Oz")
   endif()
 endif()
-check_linker_flag(C "-Wl,-z,pack-relative-relocs" TR_HAVE_LD_PACK_REL)
+# DT_RELR needs a glibc 2.36+ loader. Ubuntu 22.04 (glibc 2.35) ships an ld that accepts the
+# flag, but the resulting binary fails to start there.
+check_c_source_compiles("
+#include <features.h>
+#if defined(__GLIBC__) && !__GLIBC_PREREQ(2, 36)
+#error glibc loader lacks DT_RELR support
+#endif
+int main(void) { return 0; }
+" TR_LIBC_HAS_DT_RELR)
+if(TR_LIBC_HAS_DT_RELR)
+  check_linker_flag(C "-Wl,-z,pack-relative-relocs" TR_HAVE_LD_PACK_REL)
+endif()
 
 # Reuse shared pure-C11 TailRTC with system OpenSSL 3
 set(TAILRTC_BUILD_TESTS OFF CACHE BOOL "" FORCE)

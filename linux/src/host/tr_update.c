@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __GLIBC__
+#include <gnu/libc-version.h>
+#endif
 
 typedef struct {
     int parts[4];
@@ -219,13 +222,30 @@ static bool is_trusted_pkg_url(const char *url) {
            strncmp(url, "https://dl.tailremote.com/releases/", 35) == 0;
 }
 
+/* The standard .deb is built on Ubuntu 24.04 and depends on libc6 (>= 2.38). */
+static bool libc_too_old_for_standard_deb(void) {
+#ifdef __GLIBC__
+    int major = 0;
+    int minor = 0;
+    if (sscanf(gnu_get_libc_version(), "%d.%d", &major, &minor) != 2) return false;
+    return major < 2 || (major == 2 && minor < 38);
+#else
+    return false;
+#endif
+}
+
+static bool is_legacy_deb_platform(const char *plat) {
+    return strncmp(plat, "linux-deb-legacy-", 17) == 0;
+}
+
 const char *tr_update_platform_key(void) {
     if (access("/var/lib/dpkg/status", R_OK) == 0 &&
         access("/var/lib/pacman/local", F_OK) != 0) {
+        bool legacy = libc_too_old_for_standard_deb();
 #if defined(__aarch64__) || defined(__arm64__)
-        return "linux-deb-arm64";
+        return legacy ? "linux-deb-legacy-arm64" : "linux-deb-arm64";
 #else
-        return "linux-deb-amd64";
+        return legacy ? "linux-deb-legacy-amd64" : "linux-deb-amd64";
 #endif
     }
     return "linux-arch-x86_64";
@@ -306,6 +326,11 @@ bool tr_update_parse_manifest_for_platform(const char *json, size_t json_len,
         }
     }
 
+    /* No canonical fallback package exists for legacy systems. */
+    if (is_legacy_deb_platform(plat_key) && !is_trusted_pkg_url(out->pkg_url)) {
+        out->available = false;
+    }
+
     tr_json_free(root);
     return true;
 }
@@ -330,13 +355,17 @@ bool tr_update_format_command_for_platform(const char *latest_version, const cha
     }
 
     const char *plat = (platform_key && platform_key[0]) ? platform_key : tr_update_platform_key();
-    bool is_deb = strcmp(plat, "linux-deb-amd64") == 0 || strcmp(plat, "linux-deb-arm64") == 0;
+    bool is_legacy = is_legacy_deb_platform(plat);
+    bool is_deb = is_legacy || strcmp(plat, "linux-deb-amd64") == 0 ||
+                  strcmp(plat, "linux-deb-arm64") == 0;
+    const char *deb_arch = strstr(plat, "arm64") ? "arm64" : "amd64";
 
     char url_buf[320];
     if (pkg_url && is_trusted_pkg_url(pkg_url)) {
         snprintf(url_buf, sizeof(url_buf), "%s", pkg_url);
+    } else if (is_legacy) {
+        return false;
     } else if (is_deb) {
-        const char *deb_arch = strcmp(plat, "linux-deb-arm64") == 0 ? "arm64" : "amd64";
         snprintf(url_buf, sizeof(url_buf),
                  "https://github.com/LewisOrton/tailremote/releases/download/v%s/tailremote_%s_%s.deb",
                  norm_ver, norm_ver, deb_arch);
@@ -356,7 +385,6 @@ bool tr_update_format_command_for_platform(const char *latest_version, const cha
 
     int n = 0;
     if (is_deb) {
-        const char *deb_arch = strcmp(plat, "linux-deb-arm64") == 0 ? "arm64" : "amd64";
         n = snprintf(out, cap,
                      "d=$(mktemp -d) && (trap 'rm -rf \"$d\"' EXIT; "
                      "f=\"$d/tailremote-%s-%s.deb\"; curl -fsSL -o \"$f\" '%s' && "

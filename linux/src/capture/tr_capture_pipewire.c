@@ -18,7 +18,9 @@
 #include <pipewire/pipewire.h>
 #include <spa/buffer/buffer.h>
 #include <spa/buffer/meta.h>
-#include <spa/param/buffers.h>
+#if __has_include(<spa/param/buffers.h>)
+#include <spa/param/buffers.h> /* split out of param.h after PipeWire 0.3.48 */
+#endif
 #include <spa/param/param.h>
 #include <spa/param/video/format-utils.h>
 #include <spa/pod/builder.h>

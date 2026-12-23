@@ -15,6 +15,8 @@ Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, h
   systemctl --user enable --now tailremote-host.service
   ```
 
+- **Ubuntu 22.04 (experimental, build it yourself):** the release `.deb` needs Ubuntu 24.04+ libraries. See [Ubuntu 22.04](#ubuntu-2204).
+
 Enable HTTPS Certificates in your [Tailscale Admin Console](https://login.tailscale.com/admin/dns) (or switch TailRemote to **LAN / VPN** mode), then run `tailremote status` or open the Hub UI (`tailremote`) to connect.
 
 ## Support Matrix
@@ -64,3 +66,23 @@ Run the C contract test suite with:
 ```sh
 ctest --test-dir linux/build --output-on-failure
 ```
+
+### Ubuntu 22.04
+
+Build the package on Ubuntu 22.04 (or in an `ubuntu:22.04` container):
+
+```sh
+sudo apt install gcc cmake ninja-build pkg-config libwayland-dev wayland-protocols \
+  libpipewire-0.3-dev libssl-dev libsystemd-dev python3 dpkg-dev binutils
+cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTAILREMOTE_VERSION=2.4.0
+cmake --build linux/build
+./linux/packaging/deb/build-deb.sh --binary linux/build/tailremote --version 2.4.0~ubuntu22.04.1
+sudo apt install ./tailremote_2.4.0~ubuntu22.04.1_*.deb
+```
+
+Limitations compared with 24.04:
+
+- **Approval on every connection:** the 22.04 `RemoteDesktop` portal cannot remember permission, so someone must accept the GNOME sharing prompt at the machine each time.
+- **No GNOME/KDE virtual displays:** `libei` is not packaged for 22.04.
+- **No automatic updates:** the release manifest has no 22.04 package, so install new versions by hand.
+- **Wayland only:** choose "Ubuntu" rather than "Ubuntu on Xorg" at login. NVIDIA machines may default to Xorg.
