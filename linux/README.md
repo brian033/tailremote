@@ -83,6 +83,8 @@ sudo apt install ./tailremote_2.4.0~ubuntu22.04.1_*.deb
 Limitations compared with 24.04:
 
 - **Approval on every connection:** the 22.04 `RemoteDesktop` portal cannot remember permission, so someone must accept the GNOME sharing prompt at the machine each time.
+- **Remote control is off by default in that prompt:** turn on **Allow remote interaction** before clicking **Share**, otherwise the session is view-only.
+- **System audio needs PipeWire as the sound server:** the 22.04 desktop uses PulseAudio by default, which the host cannot capture.
 - **No GNOME/KDE virtual displays:** `libei` is not packaged for 22.04.
 - **No automatic updates:** the release manifest has no 22.04 package, so install new versions by hand.
 - **Wayland only:** choose "Ubuntu" rather than "Ubuntu on Xorg" at login. NVIDIA machines may default to Xorg.
