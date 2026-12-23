@@ -293,7 +293,16 @@ static void test_virtual_restore_token_isolation(void) {
     unsetenv("XDG_CONFIG_HOME");
 }
 
+static void test_unattended_support(void) {
+    TR_CHECK(tr_portal_eval_unattended(true, true, 1u) == TR_UNATTENDED_SUPPORTED);
+    TR_CHECK(tr_portal_eval_unattended(true, true, 2u) == TR_UNATTENDED_NOT_NEEDED);
+    TR_CHECK(tr_portal_eval_unattended(false, true, 2u) == TR_UNATTENDED_NOT_NEEDED);
+    TR_CHECK(tr_portal_eval_unattended(false, true, 1u) == TR_UNATTENDED_UNSUPPORTED);
+    TR_CHECK(tr_portal_eval_unattended(true, false, 0u) == TR_UNATTENDED_UNSUPPORTED);
+}
+
 int main(void) {
+    test_unattended_support();
     test_restore_token_persistence();
     test_virtual_restore_token_isolation();
     test_pipewire_format_and_layout();

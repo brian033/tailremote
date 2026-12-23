@@ -1,4 +1,5 @@
 #include "tr_capture.h"
+#include "capture/tr_portal_session.h"
 #include "tr_encoder.h"
 #include "host/tr_host.h"
 #include "tr_json.h"
@@ -68,6 +69,9 @@ static void print_help(void) {
         "  tailremote panel [options]  Open the native Wayland / Omarchy Hub UI\n"
         "  tailremote up [options]     Start the TailRemote host server\n"
         "  tailremote status           Show Tailscale, display, encoder, and Omarchy status\n"
+        "  tailremote unattended [on|off]\n"
+        "                              Allow connections without the GNOME sharing prompt\n"
+        "                              (Ubuntu 22.04 GNOME only, off by default)\n"
         "  tailremote --version, -v    Print version\n"
         "  tailremote --help, -h       Show this help\n\n"
         "Options for 'panel':\n"
@@ -496,6 +500,42 @@ static int cmd_status(int argc, char **argv) {
     return 0;
 }
 
+static int cmd_unattended(int argc, char **argv) {
+    const char *arg = argc > 0 ? argv[0] : "";
+    bool on = strcmp(arg, "on") == 0;
+    if (argc > 1 || (argc == 1 && !on && strcmp(arg, "off") != 0)) {
+        fprintf(stderr, "Usage: tailremote unattended [on|off]\n");
+        return 1;
+    }
+
+    tr_unattended_support_t support = tr_portal_detect_unattended();
+    if (on && support == TR_UNATTENDED_NOT_NEEDED) {
+        printf("Not needed: this desktop remembers permission after you approve it once.\n");
+        return 0;
+    }
+    if (on && support == TR_UNATTENDED_UNSUPPORTED) {
+        fprintf(stderr, "Unattended access needs a running GNOME session with a desktop portal.\n");
+        return 1;
+    }
+    if (argc == 1 && !tr_settings_save_unattended(on)) {
+        fprintf(stderr, "Failed to save the setting\n");
+        return 1;
+    }
+
+    bool enabled = tr_settings_load_unattended();
+    printf("Unattended: %s%s\n", enabled ? "on" : "off",
+           enabled && support != TR_UNATTENDED_SUPPORTED ? " (no effect on this desktop)" : "");
+    if (on) {
+        printf("Anyone who can sign in to TailRemote can now view and control this desktop\n"
+               "without approval at the machine. Applies from the next connection.\n"
+               "GNOME still blocks remote access while the screen is locked.\n"
+               "Turn it off with: tailremote unattended off\n");
+    } else if (argc == 1) {
+        printf("Applies from the next connection.\n");
+    }
+    return 0;
+}
+
 static int cmd_up(int argc, char **argv) {
     tr_host_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
@@ -669,6 +709,9 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[1], "status") == 0) {
         return cmd_status(argc - 2, argv + 2);
+    }
+    if (strcmp(argv[1], "unattended") == 0) {
+        return cmd_unattended(argc - 2, argv + 2);
     }
     if (strcmp(argv[1], "panel") == 0) {
         return cmd_panel(argc - 2, argv + 2);

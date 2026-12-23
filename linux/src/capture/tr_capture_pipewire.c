@@ -373,8 +373,9 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
     if (node_id == 0u) {
         return NULL;
     }
-    int pw_fd = tr_portal_session_open_pw_fd(portal);
-    if (pw_fd < 0) {
+    bool default_remote = tr_portal_session_uses_default_pipewire(portal);
+    int pw_fd = default_remote ? -1 : tr_portal_session_open_pw_fd(portal);
+    if (pw_fd < 0 && !default_remote) {
         return NULL;
     }
 
@@ -382,7 +383,7 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
 
     tr_capture_pw_t *pw = (tr_capture_pw_t *)calloc(1, sizeof(*pw));
     if (!pw) {
-        close(pw_fd);
+        if (pw_fd >= 0) close(pw_fd);
         return NULL;
     }
     atomic_init(&pw->refcount, 1);
@@ -408,7 +409,7 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
 
     pw->loop = pw_thread_loop_new("tailremote-pw-cap", NULL);
     if (!pw->loop) {
-        close(pw_fd);
+        if (pw_fd >= 0) close(pw_fd);
         tr_pw_cursor_state_destroy(&pw->cursor);
         tr_portal_session_unref(pw->portal);
         pthread_cond_destroy(&pw->size_cv);
@@ -423,11 +424,12 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
         pw_thread_loop_get_loop(pw->loop), on_pw_revoke_event, pw);
     pw->ctx = pw_context_new(pw_thread_loop_get_loop(pw->loop), NULL, 0);
     if (!pw->ctx) {
-        close(pw_fd);
+        if (pw_fd >= 0) close(pw_fd);
         goto fail_locked;
     }
 
-    pw->core = pw_context_connect_fd(pw->ctx, pw_fd, NULL, 0);
+    pw->core = default_remote ? pw_context_connect(pw->ctx, NULL, 0)
+                              : pw_context_connect_fd(pw->ctx, pw_fd, NULL, 0);
     if (!pw->core) {
         goto fail_locked;
     }

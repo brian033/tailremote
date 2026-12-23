@@ -6,6 +6,39 @@
 
 #ifdef TAILREMOTE_HAS_SDBUS
 
+static int mutter_input_call(tr_portal_session_t *ps, enum tr_portal_input op,
+                             double x, double y, int32_t code, uint32_t state) {
+#define MUTTER_NOTIFY(method, ...) \
+    sd_bus_message_new_method_call(ps->bus, &m, TR_MUTTER_RD_DEST, ps->session_handle, \
+                                   TR_MUTTER_RD_SESSION, method) < 0 \
+        ? -1 : sd_bus_message_append(m, __VA_ARGS__)
+    sd_bus_message *m = NULL;
+    int r = -1;
+    switch (op) {
+    case TR_PORTAL_ABSOLUTE:
+        r = MUTTER_NOTIFY("NotifyPointerMotionAbsolute", "sdd", ps->mutter_stream, x, y); break;
+    case TR_PORTAL_RELATIVE:
+        r = MUTTER_NOTIFY("NotifyPointerMotionRelative", "dd", x, y); break;
+    case TR_PORTAL_BUTTON:
+        r = MUTTER_NOTIFY("NotifyPointerButton", "ib", code, (int)(state != 0u)); break;
+    case TR_PORTAL_SCROLL:
+        r = MUTTER_NOTIFY("NotifyPointerAxis", "ddu", x, y, 0u); break;
+    case TR_PORTAL_DISCRETE:
+        r = MUTTER_NOTIFY("NotifyPointerAxisDiscrete", "ui", state, code); break;
+    case TR_PORTAL_KEYCODE:
+        r = MUTTER_NOTIFY("NotifyKeyboardKeycode", "ub", (uint32_t)code, (int)(state != 0u)); break;
+    case TR_PORTAL_KEYSYM:
+        r = MUTTER_NOTIFY("NotifyKeyboardKeysym", "ub", (uint32_t)code, (int)(state != 0u)); break;
+    }
+#undef MUTTER_NOTIFY
+    if (r >= 0) {
+        (void)sd_bus_message_set_expect_reply(m, 0);
+        r = sd_bus_send(ps->bus, m, NULL);
+    }
+    sd_bus_message_unref(m);
+    return r;
+}
+
 static int portal_input_call(void *ctx, enum tr_portal_input op,
                              double x, double y, int32_t code, uint32_t state) {
     static const char *methods[] = {
@@ -22,6 +55,10 @@ static int portal_input_call(void *ctx, enum tr_portal_input op,
         goto done;
     }
     if (!ps->bus) goto done;
+    if (ps->is_mutter) {
+        r = mutter_input_call(ps, op, x, y, code, state);
+        goto done;
+    }
     sd_bus_message *m = NULL;
     r = sd_bus_message_new_method_call(ps->bus, &m, TR_PORTAL_DEST, TR_PORTAL_PATH,
                                        TR_PORTAL_IFACE_RD, methods[op]);

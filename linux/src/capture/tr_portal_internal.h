@@ -17,6 +17,10 @@
 #define TR_PORTAL_IFACE_REQ  "org.freedesktop.portal.Request"
 #define TR_PORTAL_IFACE_SESS "org.freedesktop.portal.Session"
 
+#define TR_MUTTER_RD_DEST    "org.gnome.Mutter.RemoteDesktop"
+#define TR_MUTTER_RD_PATH    "/org/gnome/Mutter/RemoteDesktop"
+#define TR_MUTTER_RD_SESSION "org.gnome.Mutter.RemoteDesktop.Session"
+
 #define TR_PORTAL_SRC_MONITOR    1u
 #define TR_PORTAL_SRC_VIRTUAL    4u
 #define TR_PORTAL_TOKEN_MAX      512
@@ -45,6 +49,8 @@ struct tr_portal_session {
     pthread_mutex_t monitor_join_mu;
     atomic_bool open;
     bool is_virtual;
+    bool is_mutter; /* session_handle is a Mutter RemoteDesktop session, not a portal one */
+    char mutter_stream[256];
     bool revoked;
     bool closed_notified;
     char session_handle[256];
@@ -102,6 +108,21 @@ void tr_portal_session_notify_closed(tr_portal_session_t *ps);
 
 #ifdef TAILREMOTE_HAS_SDBUS
 extern const tr_portal_input_ops_t tr_portal_sdbus_input_ops;
+
+typedef struct {
+    char session[256];
+    char stream[256];
+    uint32_t node_id;
+    bool has_pos;
+    int32_t x;
+    int32_t y;
+    uint32_t width;
+    uint32_t height;
+} tr_mutter_stream_t;
+
+tr_unattended_support_t tr_portal_mutter_support(sd_bus *bus);
+bool tr_portal_mutter_open(sd_bus *bus, const char *display_id, tr_mutter_stream_t *out);
+void tr_portal_mutter_stop(sd_bus *bus, const char *session);
 #endif
 
 bool tr_portal_eis_open(tr_portal_session_t *ps);

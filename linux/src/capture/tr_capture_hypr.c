@@ -450,7 +450,7 @@ int tr_capture_start(tr_capture_t *cap) {
         uint32_t req_w = 0u, req_h = 0u;
         tr_portal_session_t *ps = want_virtual
             ? tr_portal_virtual_acquire(&req_w, &req_h)
-            : tr_portal_session_open(atomic_load(&cap->show_cursor));
+            : tr_portal_session_open(cap->display_id, atomic_load(&cap->show_cursor));
         if (!ps) {
             atomic_store(&cap->active, false);
             return -1;

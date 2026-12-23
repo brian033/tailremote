@@ -43,6 +43,10 @@ bool tr_settings_save_direct(const tr_direct_settings_t *cfg);
 bool tr_settings_load_share_tab_is_direct(void);
 bool tr_settings_save_share_tab_is_direct(bool is_direct);
 
+/* Prompt-free GNOME sessions; off by default and only changed by the local CLI. */
+bool tr_settings_load_unattended(void);
+bool tr_settings_save_unattended(bool enabled);
+
 #ifdef __cplusplus
 }
 #endif

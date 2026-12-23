@@ -476,8 +476,10 @@ static uint64_t pack_stream_size(uint32_t w, uint32_t h) {
     return ((uint64_t)w << 32) | (uint64_t)h;
 }
 
-static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virtual_display) {
+static tr_portal_session_t *portal_session_open_impl(const char *display_id, bool show_cursor,
+                                                     bool virtual_display) {
 #ifndef TAILREMOTE_HAS_SDBUS
+    (void)display_id;
     (void)show_cursor;
     (void)virtual_display;
     return NULL;
@@ -497,7 +499,23 @@ static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virt
     memset(&start_resp, 0, sizeof(start_resp));
 
     bool ok = false;
-    for (int attempt = 0; attempt < 2; ++attempt) {
+    bool use_mutter = !virtual_display && tr_settings_load_unattended() &&
+                      tr_portal_mutter_support(bus) == TR_UNATTENDED_SUPPORTED;
+    tr_mutter_stream_t mutter;
+    if (use_mutter) {
+        /* Never fall back to the portal here: nobody may be present to answer its prompt. */
+        ok = tr_portal_mutter_open(bus, display_id, &mutter);
+        if (ok) {
+            snprintf(session_handle, sizeof(session_handle), "%s", mutter.session);
+            start_resp.stream_node_id = mutter.node_id;
+            start_resp.stream_w = mutter.width;
+            start_resp.stream_h = mutter.height;
+            start_resp.has_pos = mutter.has_pos;
+            start_resp.pos_x = mutter.x;
+            start_resp.pos_y = mutter.y;
+        }
+    }
+    for (int attempt = 0; !use_mutter && attempt < 2; ++attempt) {
         const char *tok = (attempt == 0 && has_token) ? saved_token : NULL;
         session_handle[0] = '\0';
 
@@ -537,7 +555,7 @@ static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virt
     }
 
     int pw_fd = -1;
-    if (!virtual_display) {
+    if (!virtual_display && !use_mutter) {
         pw_fd = portal_step_open_pw_remote(bus, session_handle);
         if (pw_fd < 0) {
             (void)sd_bus_call_method(bus, TR_PORTAL_DEST, session_handle,
@@ -564,6 +582,10 @@ static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virt
     pthread_mutex_init(&ps->monitor_join_mu, NULL);
     atomic_init(&ps->open, true);
     ps->is_virtual = virtual_display;
+    ps->is_mutter = use_mutter;
+    if (use_mutter) {
+        snprintf(ps->mutter_stream, sizeof(ps->mutter_stream), "%s", mutter.stream);
+    }
     atomic_init(&ps->monitor_stop, false);
     ps->monitor_wake_fd = -1;
     snprintf(ps->session_handle, sizeof(ps->session_handle), "%s", session_handle);
@@ -577,8 +599,10 @@ static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virt
                 pack_stream_size(start_resp.stream_w, start_resp.stream_h));
     ps->bus = bus;
 
-    (void)sd_bus_match_signal(ps->bus, &ps->closed_slot, TR_PORTAL_DEST,
-                              ps->session_handle, TR_PORTAL_IFACE_SESS, "Closed",
+    (void)sd_bus_match_signal(ps->bus, &ps->closed_slot,
+                              use_mutter ? TR_MUTTER_RD_DEST : TR_PORTAL_DEST,
+                              ps->session_handle,
+                              use_mutter ? TR_MUTTER_RD_SESSION : TR_PORTAL_IFACE_SESS, "Closed",
                               on_portal_session_closed, ps);
     while (sd_bus_process(ps->bus, NULL) > 0) {
     }
@@ -596,12 +620,12 @@ static tr_portal_session_t *portal_session_open_impl(bool show_cursor, bool virt
 #endif
 }
 
-tr_portal_session_t *tr_portal_session_open(bool show_cursor) {
-    return portal_session_open_impl(show_cursor, false);
+tr_portal_session_t *tr_portal_session_open(const char *display_id, bool show_cursor) {
+    return portal_session_open_impl(display_id, show_cursor, false);
 }
 
 tr_portal_session_t *tr_portal_session_open_virtual(bool show_cursor) {
-    return portal_session_open_impl(show_cursor, true);
+    return portal_session_open_impl(NULL, show_cursor, true);
 }
 
 tr_portal_session_t *tr_portal_session_ref(tr_portal_session_t *ps) {
@@ -622,8 +646,12 @@ void tr_portal_session_close(tr_portal_session_t *ps) {
     if (was_open && !was_revoked) {
 #ifdef TAILREMOTE_HAS_SDBUS
         if (ps->bus && ps->session_handle[0]) {
-            (void)sd_bus_call_method(ps->bus, TR_PORTAL_DEST, ps->session_handle,
-                                     TR_PORTAL_IFACE_SESS, "Close", NULL, NULL, "");
+            if (ps->is_mutter) {
+                tr_portal_mutter_stop(ps->bus, ps->session_handle);
+            } else {
+                (void)sd_bus_call_method(ps->bus, TR_PORTAL_DEST, ps->session_handle,
+                                         TR_PORTAL_IFACE_SESS, "Close", NULL, NULL, "");
+            }
             (void)sd_bus_flush(ps->bus);
         }
 #endif
@@ -738,6 +766,11 @@ bool tr_portal_session_is_open(const tr_portal_session_t *ps) {
 bool tr_portal_session_is_virtual(const tr_portal_session_t *ps) {
     if (!ps) return false;
     return ps->is_virtual;
+}
+
+bool tr_portal_session_uses_default_pipewire(const tr_portal_session_t *ps) {
+    if (!ps) return false;
+    return ps->is_mutter;
 }
 
 const tr_portal_input_ops_t *tr_portal_session_input_ops(const tr_portal_session_t *ps) {

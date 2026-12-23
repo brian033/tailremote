@@ -76,15 +76,28 @@ sudo apt install gcc cmake ninja-build pkg-config libwayland-dev wayland-protoco
   libpipewire-0.3-dev libssl-dev libsystemd-dev python3 dpkg-dev binutils
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTAILREMOTE_VERSION=2.4.0
 cmake --build linux/build
-./linux/packaging/deb/build-deb.sh --binary linux/build/tailremote --version 2.4.0~ubuntu22.04.1
-sudo apt install ./tailremote_2.4.0~ubuntu22.04.1_*.deb
+./linux/packaging/deb/build-deb.sh --binary linux/build/tailremote --version 2.4.0~ubuntu22.04.3
+sudo apt install ./tailremote_2.4.0~ubuntu22.04.3_*.deb
 ```
 
 Limitations compared with 24.04:
 
-- **Approval on every connection:** the 22.04 `RemoteDesktop` portal cannot remember permission, so someone must accept the GNOME sharing prompt at the machine each time.
+- **Approval on every connection:** the 22.04 `RemoteDesktop` portal cannot remember permission, so someone must accept the GNOME sharing prompt at the machine each time, unless you turn on [unattended access](#unattended-access-on-ubuntu-2204).
 - **Remote control is off by default in that prompt:** turn on **Allow remote interaction** before clicking **Share**, otherwise the session is view-only.
 - **System audio needs PipeWire as the sound server:** the 22.04 desktop uses PulseAudio by default, which the host cannot capture.
 - **No GNOME/KDE virtual displays:** `libei` is not packaged for 22.04.
 - **No automatic updates:** the release manifest has no 22.04 package, so install new versions by hand.
 - **Wayland only:** choose "Ubuntu" rather than "Ubuntu on Xorg" at login. NVIDIA machines may default to Xorg.
+
+#### Unattended access on Ubuntu 22.04
+
+To connect without the GNOME sharing prompt, run this once in the desktop session (it is off by default):
+
+```sh
+tailremote unattended on    # "off" restores the prompt, no argument shows the current state
+```
+
+- Anyone who can sign in to TailRemote can then view and control the desktop with no approval at the machine. Prefer Tailscale over `--direct`, where the token alone is enough.
+- A user must be logged in, and the screen must be unlocked: GNOME refuses new connections while locked, and a session that was open when it locked freezes until you reconnect.
+- Ubuntu locks after 5 idle minutes by default, which blocks later connections. To prevent that, run `gsettings set org.gnome.desktop.screensaver lock-enabled false`; anyone at the machine can then use it.
+- It uses GNOME's internal Mutter interface, so it only applies to GNOME desktops whose portal cannot remember permission. Ubuntu 24.04 does not need it.

@@ -60,7 +60,18 @@ tr_portal_vdisp_caps_t tr_portal_eval_vdisp_caps(const char *xdg_current_desktop
                                                  int kwin_minor);
 tr_portal_vdisp_caps_t tr_portal_detect_vdisp_caps(void);
 
-tr_portal_session_t *tr_portal_session_open(bool show_cursor);
+typedef enum {
+    TR_UNATTENDED_UNSUPPORTED = 0,
+    TR_UNATTENDED_SUPPORTED,
+    TR_UNATTENDED_NOT_NEEDED, /* the portal remembers permission by itself */
+} tr_unattended_support_t;
+
+tr_unattended_support_t tr_portal_eval_unattended(bool has_mutter, bool has_portal,
+                                                  uint32_t portal_version);
+tr_unattended_support_t tr_portal_detect_unattended(void);
+
+/* display_id picks the monitor in unattended mode; otherwise the user picks it in the prompt. */
+tr_portal_session_t *tr_portal_session_open(const char *display_id, bool show_cursor);
 tr_portal_session_t *tr_portal_session_open_virtual(bool show_cursor);
 tr_portal_session_t *tr_portal_session_ref(tr_portal_session_t *ps);
 void tr_portal_session_unref(tr_portal_session_t *ps);
@@ -76,6 +87,8 @@ void tr_portal_session_add_closed_cb(tr_portal_session_t *ps, tr_portal_closed_c
 void tr_portal_session_remove_closed_cb(tr_portal_session_t *ps, tr_portal_closed_cb cb, void *userdata);
 bool tr_portal_session_is_open(const tr_portal_session_t *ps);
 bool tr_portal_session_is_virtual(const tr_portal_session_t *ps);
+/* True when the stream lives on the user's default PipeWire remote instead of a portal fd. */
+bool tr_portal_session_uses_default_pipewire(const tr_portal_session_t *ps);
 const tr_portal_input_ops_t *tr_portal_session_input_ops(const tr_portal_session_t *ps);
 
 bool tr_portal_virtual_matches_output(const char *id);

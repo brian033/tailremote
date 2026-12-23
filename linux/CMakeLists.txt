@@ -164,6 +164,7 @@ set(TR_LINUX_SOURCES
   src/capture/tr_portal_monitor.c
   src/capture/tr_portal_eis.c
   src/capture/tr_portal_dbus_input.c
+  src/capture/tr_portal_mutter.c
   src/capture/tr_capture_pipewire.c
   src/capture/tr_capture_pipewire_cursor.c
   src/encoder/tr_encoder_nvenc.c
@@ -479,6 +480,7 @@ if(BUILD_TESTING)
     src/capture/tr_portal_monitor.c
     src/capture/tr_portal_eis.c
     src/capture/tr_portal_dbus_input.c
+    src/capture/tr_portal_mutter.c
     src/capture/tr_capture_pipewire.c
     src/capture/tr_capture_pipewire_cursor.c
     src/input/tr_input_portal.c

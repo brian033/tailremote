@@ -479,6 +479,22 @@ static void test_settings_persistence(void) {
     tr_settings_load_direct(&loaded);
     CHECK(loaded.enabled == true && loaded.port == 8444);
 
+    /* Unattended access is off by default and survives unrelated settings writes */
+    CHECK(!tr_settings_load_unattended());
+    CHECK(tr_settings_save_unattended(true));
+    CHECK(tr_settings_load_unattended());
+    tr_settings_load_direct(&loaded);
+    CHECK(loaded.enabled == true && loaded.port == 8444);
+    CHECK(tr_settings_save_direct(&loaded));
+    CHECK(tr_settings_save_share_tab_is_direct(true));
+    CHECK(tr_settings_load_unattended());
+    CHECK(tr_settings_save_unattended(false));
+    CHECK(!tr_settings_load_unattended());
+    CHECK(tr_settings_load_share_tab_is_direct());
+    const char *bad_unattended = "{\"unattended\":\"true\"}";
+    CHECK(tr_settings_write_atomic_0600(settings_tmp, bad_unattended, strlen(bad_unattended)));
+    CHECK(!tr_settings_load_unattended());
+
     /* Corrupted fractional/overflow port in settings.json falls back to default 7444 */
     const char *bad_port_json = "{\"directNetwork\":{\"enabled\":true,\"port\":4294974740,\"token\":\"abc\"}}";
     CHECK(tr_settings_write_atomic_0600(settings_tmp, bad_port_json, strlen(bad_port_json)));
