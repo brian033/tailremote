@@ -29,6 +29,12 @@
 #define TR_DRM_FORMAT_XBGR8888 TR_FOURCC('X', 'B', '2', '4')
 #define TR_DRM_FORMAT_NV12     TR_FOURCC('N', 'V', '1', '2')
 
+int tr_capture_list_displays(tr_display_t *out, int max_out) {
+    (void)out;
+    (void)max_out;
+    return 0;
+}
+
 static void test_restore_token_persistence(void) {
     char tmpdir[] = "/tmp/tr-portal-tok-XXXXXX";
     TR_CHECK(mkdtemp(tmpdir) != NULL);
@@ -301,7 +307,23 @@ static void test_unattended_support(void) {
     TR_CHECK(tr_portal_eval_unattended(true, false, 0u) == TR_UNATTENDED_UNSUPPORTED);
 }
 
+static void test_pick_stream(void) {
+    tr_portal_stream_t s[2] = {
+        {.node_id = 10, .has_pos = true, .pos_x = 0, .pos_y = 0},
+        {.node_id = 11, .has_pos = true, .pos_x = 2560, .pos_y = 0},
+    };
+    TR_CHECK(tr_portal_pick_stream(s, 2, "DP-2", 0, 0) == 0);
+    TR_CHECK(tr_portal_pick_stream(s, 2, "DP-3", 2560, 0) == 1);
+    TR_CHECK(tr_portal_pick_stream(s, 1, "DP-3", 2560, 0) == -1);
+    snprintf(s[1].mapping_id, sizeof(s[1].mapping_id), "DP-9");
+    TR_CHECK(tr_portal_pick_stream(s, 2, "DP-9", 0, 0) == 1);
+    s[0].has_pos = false;
+    TR_CHECK(tr_portal_pick_stream(s, 1, "DP-3", 2560, 0) == 0);
+    TR_CHECK(tr_portal_pick_stream(s, 0, "DP-3", 2560, 0) == -1);
+}
+
 int main(void) {
+    test_pick_stream();
     test_unattended_support();
     test_restore_token_persistence();
     test_virtual_restore_token_isolation();

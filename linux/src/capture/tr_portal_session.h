@@ -70,7 +70,8 @@ tr_unattended_support_t tr_portal_eval_unattended(bool has_mutter, bool has_port
                                                   uint32_t portal_version);
 tr_unattended_support_t tr_portal_detect_unattended(void);
 
-/* display_id picks the monitor in unattended mode; otherwise the user picks it in the prompt. */
+/* Opens display_id. The prompt lets the user share several monitors; a display that the
+ * remembered approval does not cover triggers a new prompt. */
 tr_portal_session_t *tr_portal_session_open(const char *display_id, bool show_cursor);
 tr_portal_session_t *tr_portal_session_open_virtual(bool show_cursor);
 tr_portal_session_t *tr_portal_session_ref(tr_portal_session_t *ps);

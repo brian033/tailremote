@@ -76,8 +76,8 @@ sudo apt install gcc cmake ninja-build pkg-config libwayland-dev wayland-protoco
   libpipewire-0.3-dev libssl-dev libsystemd-dev python3 dpkg-dev binutils
 cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTAILREMOTE_VERSION=2.4.0
 cmake --build linux/build
-./linux/packaging/deb/build-deb.sh --binary linux/build/tailremote --version 2.4.0~ubuntu22.04.3
-sudo apt install ./tailremote_2.4.0~ubuntu22.04.3_*.deb
+./linux/packaging/deb/build-deb.sh --binary linux/build/tailremote --version 2.4.0~ubuntu22.04.4
+sudo apt install ./tailremote_2.4.0~ubuntu22.04.4_*.deb
 ```
 
 Limitations compared with 24.04:
@@ -88,6 +88,10 @@ Limitations compared with 24.04:
 - **No GNOME/KDE virtual displays:** `libei` is not packaged for 22.04.
 - **No automatic updates:** the release manifest has no 22.04 package, so install new versions by hand.
 - **Wayland only:** choose "Ubuntu" rather than "Ubuntu on Xorg" at login. NVIDIA machines may default to Xorg.
+
+#### Sharing several monitors on GNOME
+
+Select every monitor you want to reach in the GNOME sharing prompt, then switch between them in the viewer or open one in each browser tab. On Ubuntu 24.04 the selection is remembered; choosing a monitor that was not selected shows the prompt again, so select all of them that time. On 22.04 the prompt appears on every connection and every switch unless unattended access is on.
 
 #### Unattended access on Ubuntu 22.04
 

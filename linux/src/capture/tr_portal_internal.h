@@ -25,6 +25,7 @@
 #define TR_PORTAL_SRC_VIRTUAL    4u
 #define TR_PORTAL_TOKEN_MAX      512
 #define TR_PORTAL_MAX_CLOSED_CBS 16
+#define TR_PORTAL_MAX_STREAMS    16
 
 typedef struct {
     tr_portal_closed_cb cb;
@@ -89,6 +90,21 @@ typedef struct tr_portal_output_info {
     int32_t logical_w;
     int32_t logical_h;
 } tr_portal_output_info_t;
+
+/* One monitor the user agreed to share; a portal session can hold several. */
+typedef struct {
+    uint32_t node_id;
+    uint32_t width;
+    uint32_t height;
+    bool has_pos;
+    int32_t pos_x;
+    int32_t pos_y;
+    char mapping_id[128];
+} tr_portal_stream_t;
+
+/* Index of the stream showing the display, or -1 when it is not among the shared ones. */
+int tr_portal_pick_stream(const tr_portal_stream_t *streams, int count,
+                          const char *display_id, int32_t x, int32_t y);
 
 int tr_portal_match_output(const tr_portal_output_info_t *outputs,
                            int count,

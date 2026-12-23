@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include "tr_capture.h"
 #include "tr_portal_internal.h"
 #include "tr_settings.h"
 
@@ -69,6 +70,18 @@ void tr_portal_token_clear(void) {
     tr_portal_token_clear_at(path);
 }
 
+int tr_portal_pick_stream(const tr_portal_stream_t *streams, int count,
+                          const char *display_id, int32_t x, int32_t y) {
+    for (int i = 0; i < count; ++i) {
+        if (streams[i].mapping_id[0] && strcmp(streams[i].mapping_id, display_id) == 0) return i;
+    }
+    for (int i = 0; i < count; ++i) {
+        if (streams[i].has_pos && streams[i].pos_x == x && streams[i].pos_y == y) return i;
+    }
+    /* A lone stream without a position cannot be told apart, so trust it. */
+    return (count == 1 && !streams[0].has_pos) ? 0 : -1;
+}
+
 #ifdef TAILREMOTE_HAS_SDBUS
 
 static atomic_uint_fast64_t g_req_seq = 1;
@@ -126,14 +139,8 @@ typedef struct {
     uint32_t response;
     char session_handle[256];
     char restore_token[TR_PORTAL_TOKEN_MAX];
-    char mapping_id[128];
-    bool has_pos;
-    int32_t pos_x;
-    int32_t pos_y;
-    uint32_t stream_node_id;
-    uint32_t stream_w;
-    uint32_t stream_h;
-    bool has_stream;
+    tr_portal_stream_t streams[TR_PORTAL_MAX_STREAMS];
+    int stream_count;
 } portal_resp_t;
 
 static void parse_streams_array(sd_bus_message *m, portal_resp_t *resp) {
@@ -184,15 +191,15 @@ static void parse_streams_array(sd_bus_message *m, portal_resp_t *resp) {
             }
             sd_bus_message_exit_container(m);
         }
-        if (!resp->has_stream && node_id != 0) {
-            resp->has_stream = true;
-            resp->stream_node_id = node_id;
-            resp->stream_w = (w > 0) ? (uint32_t)w : 0u;
-            resp->stream_h = (h > 0) ? (uint32_t)h : 0u;
-            resp->has_pos = has_pos;
-            resp->pos_x = px;
-            resp->pos_y = py;
-            snprintf(resp->mapping_id, sizeof(resp->mapping_id), "%s", mapping_id);
+        if (resp->stream_count < TR_PORTAL_MAX_STREAMS && node_id != 0) {
+            tr_portal_stream_t *st = &resp->streams[resp->stream_count++];
+            st->node_id = node_id;
+            st->width = (w > 0) ? (uint32_t)w : 0u;
+            st->height = (h > 0) ? (uint32_t)h : 0u;
+            st->has_pos = has_pos;
+            st->pos_x = px;
+            st->pos_y = py;
+            snprintf(st->mapping_id, sizeof(st->mapping_id), "%s", mapping_id);
         }
         sd_bus_message_exit_container(m);
     }
@@ -385,7 +392,7 @@ static bool portal_step_select_sources_mode(sd_bus *bus, const char *session_han
     int r = sd_bus_message_append(m, "oa{sv}", session_handle, 4,
                                   "handle_token", "s", req_tok,
                                   "types", "u", source_types,
-                                  "multiple", "b", 0,
+                                  "multiple", "b", (int)(source_types == TR_PORTAL_SRC_MONITOR),
                                   "cursor_mode", "u", cursor_mode);
     if (r < 0) {
         sd_bus_message_unref(m);
@@ -424,7 +431,7 @@ static bool portal_step_start(sd_bus *bus, const char *session_handle, portal_re
 
     bool ok = portal_call_and_wait(bus, m, req_path, resp_out, TR_PORTAL_START_TIMEOUT_MS);
     sd_bus_message_unref(m);
-    return ok && resp_out->has_stream;
+    return ok && resp_out->stream_count > 0;
 }
 
 static int portal_step_open_pw_remote(sd_bus *bus, const char *session_handle) {
@@ -476,6 +483,22 @@ static uint64_t pack_stream_size(uint32_t w, uint32_t h) {
     return ((uint64_t)w << 32) | (uint64_t)h;
 }
 
+#ifdef TAILREMOTE_HAS_SDBUS
+/* Returns the index of the requested display's stream, 0 when it cannot be looked up, or -1. */
+static int stream_for_display(const portal_resp_t *resp, const char *display_id) {
+    if (!display_id || !display_id[0]) return 0;
+    tr_display_t displays[TR_PORTAL_MAX_STREAMS];
+    int count = tr_capture_list_displays(displays, TR_PORTAL_MAX_STREAMS);
+    for (int i = 0; i < count; ++i) {
+        if (strcmp(displays[i].id, display_id) == 0) {
+            return tr_portal_pick_stream(resp->streams, resp->stream_count, display_id,
+                                         displays[i].x, displays[i].y);
+        }
+    }
+    return 0;
+}
+#endif
+
 static tr_portal_session_t *portal_session_open_impl(const char *display_id, bool show_cursor,
                                                      bool virtual_display) {
 #ifndef TAILREMOTE_HAS_SDBUS
@@ -497,6 +520,8 @@ static tr_portal_session_t *portal_session_open_impl(const char *display_id, boo
     char session_handle[256] = {0};
     portal_resp_t start_resp;
     memset(&start_resp, 0, sizeof(start_resp));
+    tr_portal_stream_t stream;
+    memset(&stream, 0, sizeof(stream));
 
     bool ok = false;
     bool use_mutter = !virtual_display && tr_settings_load_unattended() &&
@@ -507,12 +532,12 @@ static tr_portal_session_t *portal_session_open_impl(const char *display_id, boo
         ok = tr_portal_mutter_open(bus, display_id, &mutter);
         if (ok) {
             snprintf(session_handle, sizeof(session_handle), "%s", mutter.session);
-            start_resp.stream_node_id = mutter.node_id;
-            start_resp.stream_w = mutter.width;
-            start_resp.stream_h = mutter.height;
-            start_resp.has_pos = mutter.has_pos;
-            start_resp.pos_x = mutter.x;
-            start_resp.pos_y = mutter.y;
+            stream.node_id = mutter.node_id;
+            stream.width = mutter.width;
+            stream.height = mutter.height;
+            stream.has_pos = mutter.has_pos;
+            stream.pos_x = mutter.x;
+            stream.pos_y = mutter.y;
         }
     }
     for (int attempt = 0; !use_mutter && attempt < 2; ++attempt) {
@@ -525,8 +550,18 @@ static tr_portal_session_t *portal_session_open_impl(const char *display_id, boo
         if (portal_step_select_devices(bus, session_handle, tok) &&
             portal_step_select_sources(bus, session_handle, source_types, show_cursor) &&
             portal_step_start(bus, session_handle, &start_resp)) {
-            ok = true;
-            break;
+            int idx = virtual_display ? 0 : stream_for_display(&start_resp, display_id);
+            if (idx >= 0 || !tok) {
+                /* After a fresh prompt, show what the user picked even if it is another display. */
+                stream = start_resp.streams[idx >= 0 ? idx : 0];
+                ok = true;
+                break;
+            }
+            /* The remembered approval does not cover this display: keep it and ask again. */
+            if (start_resp.restore_token[0]) (void)tr_portal_token_save(start_resp.restore_token);
+            (void)sd_bus_call_method(bus, TR_PORTAL_DEST, session_handle,
+                                     TR_PORTAL_IFACE_SESS, "Close", NULL, NULL, "");
+            continue;
         }
         (void)sd_bus_call_method(bus, TR_PORTAL_DEST, session_handle,
                                  TR_PORTAL_IFACE_SESS, "Close", NULL, NULL, "");
@@ -589,14 +624,14 @@ static tr_portal_session_t *portal_session_open_impl(const char *display_id, boo
     atomic_init(&ps->monitor_stop, false);
     ps->monitor_wake_fd = -1;
     snprintf(ps->session_handle, sizeof(ps->session_handle), "%s", session_handle);
-    snprintf(ps->mapping_id, sizeof(ps->mapping_id), "%s", start_resp.mapping_id);
-    ps->has_stream_pos = start_resp.has_pos;
-    ps->stream_x = start_resp.pos_x;
-    ps->stream_y = start_resp.pos_y;
+    snprintf(ps->mapping_id, sizeof(ps->mapping_id), "%s", stream.mapping_id);
+    ps->has_stream_pos = stream.has_pos;
+    ps->stream_x = stream.pos_x;
+    ps->stream_y = stream.pos_y;
     ps->pw_fd = pw_fd;
-    ps->stream_node_id = start_resp.stream_node_id;
+    ps->stream_node_id = stream.node_id;
     atomic_init(&ps->stream_size_packed,
-                pack_stream_size(start_resp.stream_w, start_resp.stream_h));
+                pack_stream_size(stream.width, stream.height));
     ps->bus = bus;
 
     (void)sd_bus_match_signal(ps->bus, &ps->closed_slot,
